@@ -562,6 +562,18 @@ private func startLLM(_ step: Step, config: Config, projects: [Project], argumen
             if cmuxAccessDenied(ping.1) { throw ActionError.cmuxPermission }
             throw ActionError.launchFailed(host, ping.1)
         }
+        if !wantsNewSession(step), let open = cmuxWorkspace(in: directory, binary: binary) {
+            let (status, output) = runProcess(binary, ["new-surface", "--type", "terminal", "--window", open.window,
+                "--workspace", open.workspace, "--working-directory", directory, "--command", command, "--focus", "true"])
+            if status == 0 {
+                runProcess(binary, ["select-workspace", "--window", open.window, "--workspace", open.workspace])
+                vohyceLog("cmux: new tab in the workspace already open at \(directory)")
+                _ = try? await openApp(path)
+                return
+            }
+            if cmuxAccessDenied(output) { throw ActionError.cmuxPermission }
+            vohyceLog("cmux: couldn't add a tab to \(open.workspace), creating a workspace. \(output)")
+        }
         let title = step.title.isEmpty ? String(step.prompt.prefix(40)) : step.title
         let args = ["workspace", "create", "--name", title, "--cwd", directory, "--command", command, "--focus", "true"]
         let (status, output) = runProcess(binary, args)
@@ -573,6 +585,7 @@ private func startLLM(_ step: Step, config: Config, projects: [Project], argumen
         _ = try? await openApp(path)
     case "terminal":
         guard let path = resolveApp("Terminal", config: config) else { throw ActionError.appNotFound(host) }
+        if !wantsNewSession(step), runInIdleTerminalTab(appPath: path, directory: directory, command: command) { return }
         // Open a private, single-use script so Terminal needs no Apple Events permission.
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Vohyce-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -588,6 +601,7 @@ private func startLLM(_ step: Step, config: Config, projects: [Project], argumen
         }
     case "ghostty":
         guard let path = resolveApp("Ghostty", config: config) else { throw ActionError.appNotFound(host) }
+        if !wantsNewSession(step), openGhosttyTab(appPath: path, directory: directory, command: command) { return }
         let options = NSWorkspace.OpenConfiguration()
         options.createsNewApplicationInstance = true
         options.arguments = ["--working-directory=\(directory)", "-e", "/bin/zsh", "-lic", command]
@@ -599,6 +613,164 @@ private func startLLM(_ step: Step, config: Config, projects: [Project], argumen
     default:
         throw ActionError.unsupportedHost(host)
     }
+}
+
+// ── Reusing open terminals ──────────────────────────────────────────────
+
+/// Saying "new window" or "new workspace" skips the search for an open one.
+private func wantsNewSession(_ step: Step) -> Bool {
+    let said = step.transcript.isEmpty ? step.prompt : step.transcript
+    return said.range(of: #"\bnew\b.*\b(window|workspace)s?\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+}
+
+private func samePath(_ a: String, _ b: String) -> Bool {
+    guard !a.isEmpty, !b.isEmpty else { return false }
+    func canonical(_ p: String) -> String { URL(fileURLWithPath: expandTilde(p)).standardizedFileURL.resolvingSymlinksInPath().path }
+    return canonical(a) == canonical(b)
+}
+
+private func isRunning(_ appPath: String) -> Bool {
+    let url = URL(fileURLWithPath: appPath).standardizedFileURL
+    return NSWorkspace.shared.runningApplications.contains { $0.bundleURL?.standardizedFileURL == url }
+}
+
+/// CLIs can print notices before their JSON, so parse from the first bracket.
+private func jsonObject(_ output: String) -> Any? {
+    guard let start = output.firstIndex(where: { $0 == "{" || $0 == "[" }) else { return nil }
+    return try? JSONSerialization.jsonObject(with: Data(output[start...].utf8))
+}
+
+/// Arguments go through `on run argv` so paths and prompts never need AppleScript quoting.
+private func runAppleScript(_ source: String, _ arguments: [String] = []) -> (ok: Bool, output: String) {
+    let (status, output) = runProcess("/usr/bin/osascript", ["-e", source] + arguments)
+    if status != 0 { vohyceLog("AppleScript failed: \(output)") }
+    return (status == 0, output)
+}
+
+private struct CmuxWorkspace {
+    let window: String
+    let workspace: String
+}
+
+/// The workspace already open in `directory`, preferring the key window and the selected workspace.
+private func cmuxWorkspace(in directory: String, binary: String) -> CmuxWorkspace? {
+    let (status, output) = runProcess(binary, ["--json", "list-windows"])
+    guard status == 0, let windows = jsonObject(output) as? [[String: Any]] else { return nil }
+    let ordered = windows.filter { $0["key"] as? Bool == true } + windows.filter { $0["key"] as? Bool != true }
+    for window in ordered {
+        guard let windowID = window["id"] as? String else { continue }
+        let (listed, list) = runProcess(binary, ["--json", "workspace", "list", "--window", windowID])
+        guard listed == 0, let workspaces = (jsonObject(list) as? [String: Any])?["workspaces"] as? [[String: Any]] else { continue }
+        let matches = workspaces.filter { samePath($0["current_directory"] as? String ?? "", directory) }
+        if let best = matches.first(where: { $0["selected"] as? Bool == true }) ?? matches.first,
+           let id = best["id"] as? String {
+            return CmuxWorkspace(window: windowID, workspace: id)
+        }
+    }
+    return nil
+}
+
+/// Runs the command in a Terminal tab that sits at a shell prompt, preferring one already in `directory`.
+/// Terminal can only open a tab through System Events keystrokes, so with no idle tab it gets a new window.
+private func runInIdleTerminalTab(appPath: String, directory: String, command: String) -> Bool {
+    guard isRunning(appPath) else { return false }
+    let listing = runAppleScript("""
+        tell application "Terminal"
+            set rows to {}
+            repeat with w in windows
+                -- Settings and other panels are windows too, without tabs or an id.
+                try
+                    repeat with i from 1 to count of tabs of w
+                        set t to tab i of w
+                        if not busy of t then set end of rows to ((id of w) as text) & "," & i & "," & (tty of t)
+                    end repeat
+                end try
+            end repeat
+            set AppleScript's text item delimiters to linefeed
+            return rows as text
+        end tell
+        """)
+    guard listing.ok else { return false }
+    // Windows come front to back, so the first idle tab is the frontmost one.
+    let idle = listing.output.split(separator: "\n").compactMap { row -> (window: String, tab: String, cwd: String)? in
+        let parts = row.split(separator: ",").map(String.init)
+        guard parts.count == 3, let cwd = shellDirectory(onTTY: parts[2]) else { return nil }
+        return (parts[0], parts[1], cwd)
+    }
+    guard let target = idle.first(where: { samePath($0.cwd, directory) }) ?? idle.first else { return false }
+    let ran = runAppleScript("""
+        on run argv
+            tell application "Terminal"
+                set w to window id ((item 1 of argv) as integer)
+                set t to tab ((item 2 of argv) as integer) of w
+                do script (item 3 of argv) in t
+                set selected of t to true
+                set index of w to 1
+                activate
+            end tell
+        end run
+        """, [target.window, target.tab, "cd -- \(shellQuote(directory)) && \(command)"])
+    if ran.ok { vohyceLog("Terminal: reused the idle tab at \(target.cwd)") }
+    return ran.ok
+}
+
+/// The working directory of the foreground shell on a tty. Nil when the tab's process has exited.
+private func shellDirectory(onTTY tty: String) -> String? {
+    let (status, output) = runProcess("/bin/ps", ["-t", (tty as NSString).lastPathComponent, "-o", "pid=,stat="])
+    guard status == 0 else { return nil }
+    let foreground = output.split(separator: "\n").compactMap { line -> String? in
+        let fields = line.split(separator: " ", omittingEmptySubsequences: true)
+        return fields.count == 2 && fields[1].contains("+") ? String(fields[0]) : nil
+    }
+    guard let pid = foreground.first else { return nil }
+    let (found, lsof) = runProcess("/usr/sbin/lsof", ["-a", "-p", pid, "-d", "cwd", "-Fn"])
+    guard found == 0 else { return nil }
+    return lsof.split(separator: "\n").first { $0.hasPrefix("n") }.map { String($0.dropFirst()) }
+}
+
+/// Opens a tab in the Ghostty window that already has a terminal in `directory`, else in the front window.
+/// Needs Ghostty 1.3 or later for its AppleScript dictionary.
+private func openGhosttyTab(appPath: String, directory: String, command: String) -> Bool {
+    guard isRunning(appPath) else { return false }
+    let listing = runAppleScript("""
+        tell application id "com.mitchellh.ghostty"
+            set rows to {}
+            repeat with w in windows
+                try
+                    repeat with t in terminals of w
+                        try
+                            set end of rows to (id of w) & (character id 9) & (working directory of t)
+                        on error
+                            set end of rows to (id of w) & (character id 9)
+                        end try
+                    end repeat
+                end try
+            end repeat
+            set AppleScript's text item delimiters to linefeed
+            return rows as text
+        end tell
+        """)
+    guard listing.ok else { return false }
+    let terminals = listing.output.split(separator: "\n").map {
+        $0.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+    }
+    guard let window = terminals.first(where: { $0.count == 2 && samePath($0[1], directory) })?.first
+            ?? terminals.first?.first else { return false }
+    let opened = runAppleScript("""
+        on run argv
+            tell application id "com.mitchellh.ghostty"
+                set w to window id (item 1 of argv)
+                set cfg to new surface configuration
+                set initial working directory of cfg to item 2 of argv
+                set initial input of cfg to (item 3 of argv) & linefeed
+                set t to new tab in w with configuration cfg
+                focus (focused terminal of t)
+                activate
+            end tell
+        end run
+        """, [window, directory, command])
+    if opened.ok { vohyceLog("Ghostty: new tab in an open window for \(directory)") }
+    return opened.ok
 }
 
 private func cmuxAccessDenied(_ output: String) -> Bool {
