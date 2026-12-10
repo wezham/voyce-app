@@ -1,0 +1,24 @@
+name: Bug report
+description: Report a reproducible problem with Vohyce.
+title: "Bug: "
+body:
+  - type: input
+    id: versions
+    attributes:
+      label: Vohyce and macOS versions
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the command or shortcut and the app or AI surface involved.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What happened and what you expected
+      description: Remove personal transcripts and credentials from any logs you include.
+    validations:
+      required: true

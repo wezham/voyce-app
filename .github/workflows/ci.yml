@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: macOS build
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Build and verify the app bundle
+        run: |
+          test -f Assets/AppIcon.png
+          bash -n scripts/build-app.sh scripts/install.sh scripts/package-release.sh
+          ./scripts/build-app.sh "${RUNNER_TEMP}/Vohyce.app"
+          test -s "${RUNNER_TEMP}/Vohyce.app/Contents/Resources/AppIcon.icns"
+      - name: Check explicit voice routes
+        run: |
+          export VOHYCE_CONFIG_PATH="${RUNNER_TEMP}/vohyce-config.json"
+          app="${RUNNER_TEMP}/Vohyce.app/Contents/MacOS/Vohyce"
+          "$app" --dry-run 'in Terminal ask Codex to explain this repo' | grep -F 'Codex via Terminal'
+          "$app" --dry-run 'choose menu in Google Chrome: View > Actual Size' | grep -F -- '- appMenu:'

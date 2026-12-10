@@ -1,0 +1,10 @@
+name: Feature request
+description: Suggest a workflow Vohyce should support.
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: What would you like to do?
+      description: Describe the workflow and give an example command you would say or type.
+    validations:
+      required: true

@@ -112,3 +112,7 @@ Add or override named surfaces in `aiSurfaces` in Vohyce's config. Reload config
 ## License
 
 Vohyce is available under the [MIT License](LICENSE).
+
+## Contributing
+
+See the [contribution guide](CONTRIBUTING.md) for build instructions, tests, and the PR process. Report security vulnerabilities using the [security policy](SECURITY.md).
