@@ -75,6 +75,7 @@ Menu bar > **Settings…**, click the shortcut field, press the keys you want. A
 - `appAliases`: what speech hears vs the app name, e.g. `"cmax": "cmux"` (added to the built-in ones)
 - `vocabulary`: words the speech model should expect
 - `terminalHost` chooses `auto`, `cmux`, `Terminal`, or `Ghostty`. In `auto`, Vohyce prefers cmux and can fall back to Terminal if cmux is unavailable before submitting the task. For an explicit cmux request, enable Automation mode in cmux Settings > Automation and restart cmux.
+- Vohyce reuses what is already open. In cmux it adds a tab to the workspace already open in the project. In Terminal it runs the task in an idle tab, preferring one already in the project. In Ghostty 1.3 or later it opens a tab in the window already in the project, or the front window. Say “new window” or “new workspace” to start fresh. Terminal and Ghostty need Automation permission for this. Without it, Vohyce opens a new window.
 - `claudeCommand` is the shell command for your LLM CLI, such as `claude` or the absolute path to `codex`. Vohyce passes the prompt as one final argument.
 - `appTaskArguments` maps app names to extra CLI arguments, with `"*"` as an optional fallback. For example, `{"Google Chrome": ["--chrome"]}` enables the Chrome integration for Claude Code. Vohyce uses that flag by default when the command is `claude`.
 - `cmuxBinary`, `browser`, `locale`, `dismissDelay`
