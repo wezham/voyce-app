@@ -13,7 +13,7 @@ Vohyce is a macOS menu-bar app for opening apps, dictating text, and asking AI a
 
 Requires Apple Silicon and macOS 26 or later. Apple Intelligence enables natural-language intent parsing. Explicit commands such as “ask Codex to explain this repo” can still route when the model is unavailable. Install and sign in to the AI CLI you want to use. Terminal is built in, with optional cmux and Ghostty support.
 
-To verify your download, run `shasum -a 256 ~/Downloads/Vohyce-0.1.0-arm64.dmg` and compare the result with the release's `.sha256` file.
+To verify your download, run `shasum -a 256 ~/Downloads/Vohyce-0.1.1-arm64.dmg` and compare the result with the release's `.sha256` file.
 
 ## Use
 
