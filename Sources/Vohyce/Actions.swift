@@ -119,7 +119,7 @@ let configURL = (ProcessInfo.processInfo.environment["VOHYCE_CONFIG_PATH"]
     ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/cue/config.json")
 
 let defaultAppAliases: [String: String] = [
-    "cmax": "cmux", "c max": "cmux", "see mux": "cmux", "ghosty": "Ghostty",
+    "cmax": "cmux", "c max": "cmux", "see mux": "cmux", "c marks": "cmux", "ghosty": "Ghostty",
     "chrome": "Google Chrome", "browser": "Google Chrome", "vs code": "Visual Studio Code", "code": "Visual Studio Code",
     "calendar": "Calendar", "my calendar": "Calendar", "whatsapp": "WhatsApp", "whats app": "WhatsApp",
 ]
