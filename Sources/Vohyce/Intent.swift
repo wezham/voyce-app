@@ -78,7 +78,7 @@ func modelAvailability() -> String? {
 /// Built without the @Generable macro because its compiler plugin ships only with Xcode,
 /// and this app builds with the Command Line Tools.
 private func planSchema() throws -> GenerationSchema {
-    let kind = DynamicGenerationSchema(name: "Kind", anyOf: StepKind.allCases.map(\.rawValue))
+    let kind = DynamicGenerationSchema(name: "Kind", anyOf: StepKind.allCases.filter { $0 != .cmuxSummary }.map(\.rawValue))
     let step = DynamicGenerationSchema(name: "Step", properties: [
         .init(name: "kind", schema: .init(referenceTo: "Kind")),
         .init(name: "target", description: "App name, URL, search query, or explicit terminal host for claudeTask.",
@@ -115,6 +115,18 @@ func makeIntentSession(projects: [Project], allowedApps: [String]) -> LanguageMo
 /// to skip the model's cold start.
 func parseIntent(_ text: String, projects: [Project], config: Config,
                  session: LanguageModelSession? = nil) async throws -> [Step] {
+    // Strip confirmation requests before planning so they don't spawn a second task.
+    if let suffix = text.range(of: #"(?i)\s+and (?:tell me when (?:it.s |you.re )?done|confirm (?:out loud|aloud)|let me know when (?:it.s |you.re )?done)[.!?]*$"#, options: .regularExpression),
+       explicitAppInput(text) == nil {
+        var steps = try await parseIntent(String(text[..<suffix.lowerBound]), projects: projects, config: config, session: session)
+        if !steps.isEmpty { steps[steps.count - 1].confirm = true }
+        return steps
+    }
+    // Only explicit requests may read terminal history, even when the model is unavailable.
+    let spoken = text.lowercased().split(whereSeparator: { $0.isWhitespace || $0 == "," }).joined(separator: " ")
+    if let match = spoken.wholeMatch(of: #/^(?:please )?(?:(?:go to|open|in) )?(?:cmux|c mux|c max|cmax) (?:and )?(?:tell me|summari[sz]e) what (?:the )?agent (?:working )?on (.+?) (?:did|has done)(?: as a summary)?[.?!]*$/#) {
+        return [Step(kind: .cmuxSummary, project: String(match.1))]
+    }
     if let steps = explicitSteps(text, config: config) { return steps }
     if let reason = modelAvailability() { throw IntentError.modelUnavailable(reason) }
     let session = session ?? makeIntentSession(projects: projects, allowedApps: config.allowedApps)
@@ -332,4 +344,22 @@ private func explicitAppInput(_ text: String) -> Step? {
           let phrase = Range(match.range(at: 3), in: text) else { return nil }
     let kind: StepKind = text[verb].lowercased() == "choose menu" ? .appMenu : .appDictation
     return Step(kind: kind, target: String(text[app]), prompt: String(text[phrase]), transcript: text)
+}
+
+// ── Reply routing ───────────────────────────────────────────────────────
+
+extension Step {
+    // Named assistants bypass the model. Use the same rules for their prompts and model plans.
+    var wantsVoice: Bool {
+        if kind == .cmuxSummary { return true }
+        if confirm { return true }
+        guard kind == .claudeTask || kind == .appTask, !prompt.isEmpty else { return false }
+        let request = (transcript.isEmpty ? prompt : transcript).lowercased()
+            .replacingOccurrences(of: "’", with: "'")
+        if request.contains(#/\b(?:silently|quietly|text only|without speaking|don'?t (?:speak|read|say)|do not (?:speak|read|say)|no (?:voice|audio|spoken|verbal) (?:reply|response|answer))\b/#) { return false }
+        if request.contains(#/\b(?:out loud|aloud|by voice|verbally|tell me|give me (?:a |an )?(?:summary|recap|update|overview)|read (?:it |that |the answer )?back)\b/#) { return true }
+        return [request, prompt.lowercased()].contains {
+            $0.contains(#/^(?:(?:please|can you|could you|would you) )?(?:what|why|when|where|who|which|how|is|are|does|did|has|have|was|were|explain|summari[sz]e|describe|recap)\b/#)
+        }
+    }
 }

@@ -35,6 +35,14 @@ private let holdThreshold: TimeInterval = 0.45
 struct VohyceMain {
     static func main() async {
         let args = CommandLine.arguments
+        if args == [args[0], "--speak-reply"] {
+            let reply = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            print(reply)
+            do { try await speakReply(String(reply.prefix(1200))) }
+            catch { print(error.localizedDescription); exit(1) }
+            exit(0)
+        }
         if args.count >= 3, args[1] == "--dry-run" || args[1] == "--run" {
             let succeeded = await runFromCommandLine(text: args[2...].joined(separator: " "), execute: args[1] == "--run")
             exit(succeeded ? 0 : 1)
