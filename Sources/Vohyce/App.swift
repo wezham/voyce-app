@@ -35,6 +35,19 @@ private let holdThreshold: TimeInterval = 0.45
 struct VohyceMain {
     static func main() async {
         let args = CommandLine.arguments
+        if args.count == 2, args[1] == "--cmux-hook" {
+            let data = FileHandle.standardInput.readDataToEndOfFile()
+            // Passing the original policy through preserves the other cmux effects and hooks.
+            FileHandle.standardOutput.write(data)
+            if let notice = AppNotice.cmux(data) { try? NoticeSocket.send(notice) }
+            return
+        }
+        if args.count == 3, args[1] == "--notify" {
+            let data = FileHandle.standardInput.readDataToEndOfFile()
+            do { try NoticeSocket.send(AppNotice(app: args[2], title: args[2], body: String(decoding: data, as: UTF8.self))) }
+            catch { print(error.localizedDescription); exit(1) }
+            return
+        }
         if args == [args[0], "--speak-reply"] {
             let reply = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -97,7 +110,7 @@ struct VohyceMain {
             }
             if execute {
                 do {
-                    try await run(step, config: config, projects: projects)
+                    try await run(step, config: config, projects: projects, commandLine: true)
                 } catch {
                     print("  failed: \(error.localizedDescription)")
                     succeeded = false
@@ -129,6 +142,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel = HUDPanel(model: model, onSubmit: { [weak self] in self?.submitTyped() },
                          onCancel: { [weak self] in self?.cancel() })
         listener.onText = { [weak self] text in self?.speechUpdated(text) }
+        NotificationReader.shared.busy = { [weak self] in self?.model.phase != .idle }
+        do { try NotificationReader.shared.start(config: config) }
+        catch { vohyceLog("Notification listener unavailable: \(error.localizedDescription)") }
         buildStatusItem()
         registerHotKey()
         if let reason = modelAvailability() {
@@ -156,6 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let model = SettingsModel(combo: HotKeyCombo(config: config.hotkey) ?? HotKeyCombo(config: Config().hotkey)!)
         model.apply = { [weak self] combo in
             guard let self, HotKeyBridge.shared.register(combo) else { return false }
+            self.config.spokenNotifications = loadConfig().spokenNotifications
             self.config.hotkey = combo.configString
             saveConfig(self.config)
             self.rebuildMenu()
@@ -327,6 +344,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(info)
         menu.addItem(item("About Vohyce", #selector(menuAbout)))
         menu.addItem(item("Settings…", #selector(menuSettings)))
+        menu.addItem(item("Connect cmux notifications…", #selector(connectCmux)))
         menu.addItem(item("Edit config…", #selector(menuEditConfig)))
         menu.addItem(item("Reload config", #selector(menuReload)))
         let login = item("Open at login", #selector(menuToggleLogin))
@@ -354,6 +372,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow.show(model: settings)
     }
 
+    @objc private func connectCmux() {
+        let alert = NSAlert()
+        alert.messageText = "Connect cmux notifications?"
+        alert.informativeText = "Add a hook in ~/.config/cmux/cmux.json and announce new cmux notifications in five-second groups. Say stop monitoring to silence them."
+        alert.addButton(withTitle: "Connect")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            try checkAllowed(Step(kind: .openApp, target: "cmux"), config: config)
+            try NotificationReader.shared.hook.install()
+            _ = try NotificationReader.shared.change(.subscribe, target: "cmux")
+        } catch { NSAlert(error: error).runModal() }
+    }
+
     @objc private func menuEditConfig() { NSWorkspace.shared.open(configURL) }
     @objc private func menuAbout() {
         NSApp.activate(ignoringOtherApps: true)
@@ -364,6 +396,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func menuReload() {
         config = loadConfig()
+        try? NotificationReader.shared.start(config: config)
         projects = discoverProjects(config)
         registerHotKey()
         rebuildMenu()

@@ -152,3 +152,47 @@ The command sends no input to the agent.
 ```sh
 .build/debug/Vohyce --run "cmux summarize what the agent on Paper Kite did"
 ```
+
+## Local questions and notification monitoring
+
+Ask “What apps are running?”, “What tabs are open in Chrome?”, “Is Terminal
+busy?”, “What files are selected in Finder?” or “When is my next meeting?”
+These commands use local app data. Add Finder to `allowedApps` before using it.
+macOS may ask for Automation, Accessibility or full Calendar access. Selected
+text and notification content can be spoken aloud.
+
+Choose **Connect cmux notifications…** in the installed app's menu to add a
+hook to `~/.config/cmux/cmux.json` and enable announcements, including for
+agents started outside Vohyce. If you already have custom notification
+settings, append this object to `notifications.hooks` yourself, substituting
+the absolute path to your installed executable, then say “Monitor cmux
+notifications”.
+
+```json
+{
+  "id": "vohyce",
+  "command": "'/Users/yourname/Applications/Vohyce.app/Contents/MacOS/Vohyce' --cmux-hook"
+}
+```
+
+- “Monitor Chrome notifications” enables best-effort reading of visible
+  banners via Accessibility. Hidden previews and unsupported layouts may be
+  missed. Apps with their own hooks can pipe text to the installed executable
+  with `--notify "Google Chrome"`, replacing the app name as appropriate.
+- “Let me know when the agent working on Paper Kite finishes” creates a
+  one-time watch. Without a connected hook, watches poll cmux notifications
+  and require cmux Automation access. A matching notification must arrive.
+- “What are you monitoring?” lists active watches. “Stop monitoring” cancels
+  watches and clears persistent notification subscriptions. To disconnect
+  the hook entirely, remove its entry from the cmux file.
+
+The menu bar app groups incoming notifications in five-second windows and
+skips identical events within a window. Subscriptions persist in
+`spokenNotifications`. One-time watches end on quit.
+
+Spoken Codex requests outside Git worktrees use
+`exec --skip-git-repo-check --sandbox read-only`. Reusing a terminal tab
+doesn't resume a previous Codex conversation.
+
+Run `swift build` followed by `bash scripts/check-context.sh` for controlled
+checks. Add `--speech` to exercise playback with simulated notifications.

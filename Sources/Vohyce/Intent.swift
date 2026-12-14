@@ -78,7 +78,7 @@ func modelAvailability() -> String? {
 /// Built without the @Generable macro because its compiler plugin ships only with Xcode,
 /// and this app builds with the Command Line Tools.
 private func planSchema() throws -> GenerationSchema {
-    let kind = DynamicGenerationSchema(name: "Kind", anyOf: StepKind.allCases.filter { $0 != .cmuxSummary }.map(\.rawValue))
+    let kind = DynamicGenerationSchema(name: "Kind", anyOf: StepKind.allCases.filter { $0 != .cmuxSummary && $0 != .localContext }.map(\.rawValue))
     let step = DynamicGenerationSchema(name: "Step", properties: [
         .init(name: "kind", schema: .init(referenceTo: "Kind")),
         .init(name: "target", description: "App name, URL, search query, or explicit terminal host for claudeTask.",
@@ -115,6 +115,7 @@ func makeIntentSession(projects: [Project], allowedApps: [String]) -> LanguageMo
 /// to skip the model's cold start.
 func parseIntent(_ text: String, projects: [Project], config: Config,
                  session: LanguageModelSession? = nil) async throws -> [Step] {
+    if let step = LocalQuery.parse(text) { return [step] }
     // Strip confirmation requests before planning so they don't spawn a second task.
     if let suffix = text.range(of: #"(?i)\s+and (?:tell me when (?:it.s |you.re )?done|confirm (?:out loud|aloud)|let me know when (?:it.s |you.re )?done)[.!?]*$"#, options: .regularExpression),
        explicitAppInput(text) == nil {
@@ -351,7 +352,7 @@ private func explicitAppInput(_ text: String) -> Step? {
 extension Step {
     // Named assistants bypass the model. Use the same rules for their prompts and model plans.
     var wantsVoice: Bool {
-        if kind == .cmuxSummary { return true }
+        if kind == .cmuxSummary || kind == .localContext { return true }
         if confirm { return true }
         guard kind == .claudeTask || kind == .appTask, !prompt.isEmpty else { return false }
         let request = (transcript.isEmpty ? prompt : transcript).lowercased()

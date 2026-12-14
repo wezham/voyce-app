@@ -54,8 +54,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSUIElement</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Vohyce transcribes your voice on this Mac when you use its shortcut.</string>
   <key>NSContactsUsageDescription</key><string>Vohyce looks up recipients when you draft a WhatsApp message.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Vohyce reads upcoming events when you ask about your schedule.</string>
   <key>NSCalendarsWriteOnlyAccessUsageDescription</key><string>Vohyce adds events you ask for to your calendar.</string>
-  <key>NSAppleEventsUsageDescription</key><string>Vohyce finds the Terminal or Ghostty window already open for your project instead of opening a new one.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Vohyce reads requested Chrome, Finder and Terminal information and locates existing terminal windows.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>Vohyce turns your voice into commands on this Mac.</string>
 </dict>
 </plist>
