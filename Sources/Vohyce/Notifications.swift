@@ -36,9 +36,9 @@ struct AppNotice: Codable, Hashable {
         let label = [title, project].compactMap { $0 }.filter { !$0.isEmpty }
         let detail = ["subtitle", "body"].compactMap { notice[$0] as? String }.filter { !$0.isEmpty }
         return AppNotice(app: "cmux", title: label.first == label.last ? title : label.joined(separator: " in "),
-                         body: detail.joined(separator: ". "), workspace: notice["workspaceId"] as? String,
+                         body: detail.joined(separator: ". "), workspace: (notice["workspaceId"] ?? notice["workspace_id"]) as? String,
                          category: agent?["category"] as? String, project: project, pending: agent?["pending"] as? Bool ?? false,
-                         surface: notice["surfaceId"] as? String)
+                         surface: (notice["surfaceId"] ?? notice["surface_id"]) as? String)
     }
 
     var spoken: String {
@@ -163,22 +163,43 @@ struct NoticeBatches {
 // ── On-device notification triage ──────────────────────────────────────
 
 enum NoticeTriage {
+    static func completed(_ event: AppNotice) -> Bool {
+        guard event.app == "cmux", !event.pending, event.category != "idle-reminder" else { return false }
+        return event.matches(.finished, project: "") || ["done", "finished", "complete", "completed", "turncomplete", "taskcomplete"].contains(normalize(event.body))
+    }
+
     static func priority(_ event: AppNotice) -> Int {
         if event.matches(.approval, project: "") || event.body.lowercased().contains("approval required") { return 0 }
-        if event.requested || event.body.lowercased().contains(#/\b(failed|failure|blocked|error)\b/#) { return 1 }
+        if event.requested || completed(event) || event.body.lowercased().contains(#/\b(failed|failure|blocked|error)\b/#) { return 1 }
         return 2
     }
 
     static func context(_ event: AppNotice, config: Config) -> String? {
-        guard event.app == "cmux", !event.pending,
-              ["", "done", "finished", "complete", "completed", "turncomplete", "taskcomplete", "agentfinished"].contains(normalize(event.body)),
-              event.category == "turn-complete" || !event.body.isEmpty,
-              let workspace = event.workspace, UUID(uuidString: workspace) != nil,
-              let surface = event.surface, UUID(uuidString: surface) != nil,
+        guard completed(event), event.body.count < 150,
               (try? checkAllowed(Step(kind: .openApp, target: "cmux"), config: config)) != nil else { return nil }
-        // Never guess a pane from its title or use whichever terminal is focused.
+        guard let workspace = event.workspace, UUID(uuidString: workspace) != nil else {
+            vohyceLog("Notification context skipped: missing workspace")
+            return nil
+        }
+        // Workspace-only notifications are safe to resolve only when exactly one terminal exists.
+        var target = event.surface
+        if target == nil {
+            let reader = CmuxReader(config: config)
+            guard let listing = try? reader.read(["--json", "--id-format", "uuids", "list-panels", "--workspace", workspace]),
+                  let rows = (jsonObject(listing) as? [String: Any])?["surfaces"] as? [[String: Any]] else {
+                vohyceLog("Notification context skipped: panel list unavailable")
+                return nil
+            }
+            let terminals = rows.filter { $0["type"] as? String == "terminal" }
+            if terminals.count == 1 { target = terminals[0]["id"] as? String }
+        }
+        guard let surface = target, UUID(uuidString: surface) != nil else {
+            vohyceLog("Notification context skipped: no unique terminal")
+            return nil
+        }
         let screen = try? CmuxReader(config: config).read(["read-screen", "--workspace", workspace,
                                                          "--surface", surface, "--lines", "24"])
+        vohyceLog(screen == nil ? "Notification context unavailable" : "Notification context retrieved")
         return screen.map { String($0.suffix(750)) }
     }
 
@@ -196,9 +217,10 @@ enum NoticeTriage {
             let name = String((event.project ?? event.title).prefix(60))
             if priority(event) == 0 { return name + " needs approval" }
             if event.matches(.failed, project: "") { return name + " reported a build failure" }
+            if completed(event) { return name + " finished its turn" }
             return name + " has an important update"
         }.joined(separator: ". ")
-        guard modelAvailability() == nil else { return fallback }
+        guard modelAvailability() == nil else { vohyceLog("Notification model unavailable"); return fallback }
         let decision = DynamicGenerationSchema(name: "Decision", anyOf: ["routine", "outcome", "actionNeeded", "importantMessage"])
         let schema = DynamicGenerationSchema(name: "Briefing", properties: [
             .init(name: "decision", description: "Choose routine for ongoing work with no result or request.", schema: .init(referenceTo: "Decision")),
@@ -233,7 +255,10 @@ enum NoticeTriage {
                 options: GenerationOptions(sampling: .greedy, maximumResponseTokens: 240))
             let speak = try result.content.value(String.self, forProperty: "decision") != "routine"
             let text = try result.content.value(String.self, forProperty: "briefing").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard speak, !text.isEmpty, text.count <= 600 else { return fallback }
+            guard speak, !text.isEmpty, text.count <= 600 else {
+                vohyceLog("Notification model returned no usable briefing")
+                return fallback
+            }
             let lower = text.lowercased()
             if critical.count > 12 || critical.contains(where: { event in
                 let name = normalize(event.project ?? event.title)
@@ -241,9 +266,14 @@ enum NoticeTriage {
                 if priority(event) == 0 { return !lower.contains(#/approv|permission|authori/#) }
                 return event.matches(.failed, project: "") && !lower.contains(#/fail|error|broke/#)
             }) { return fallback }
-            return text
+            // The model sometimes drops a successful test run after higher-priority alerts.
+            let missed = events.prefix(12).filter {
+                $0.body.lowercased().wholeMatch(of: #/(?:tests?|build|deployment|checks?|lint) (?:passed|succeeded|completed)[.!]?/#) != nil
+                    && !normalize(text).contains(normalize($0.title))
+            }
+            return ([text] + missed.map { String($0.title.prefix(60)) + ": " + $0.body }).joined(separator: " ")
         } catch is CancellationError { throw CancellationError() }
-        catch { return fallback }
+        catch { vohyceLog("Notification model failed"); return fallback }
     }
 }
 
@@ -330,6 +360,7 @@ final class NotificationReader {
     }
 
     private func receive(_ event: AppNotice) {
+        vohyceLog("Notification received: completion=\(NoticeTriage.completed(event)), pending=\(event.pending)")
         let matched = oneShot.filter { event.matches($0.value.0, project: $0.value.1) }
         for key in matched.keys { oneShot.removeValue(forKey: key) }
         guard let app = enabled.first(where: { normalize($0) == normalize(event.app) }) ?? (matched.isEmpty ? nil : "cmux") else { return }
@@ -348,9 +379,15 @@ final class NotificationReader {
         guard !busy(), let batch = batches.next() else { return }
         let version = generation
         do {
-            guard let text = try await compose(batch, config) else { return }
+            guard let text = try await compose(batch, config) else {
+                vohyceLog("Notification batch silent")
+                return
+            }
             while busy() && version == generation { try await Task.sleep(for: .milliseconds(250)) }
-            if version == generation { try await announce(text) }
+            if version == generation {
+                vohyceLog("Speaking notification batch of \(batch.count)")
+                try await announce(text)
+            }
         }
         catch { vohyceLog("Notification speech failed: \(error.localizedDescription)") }
     }

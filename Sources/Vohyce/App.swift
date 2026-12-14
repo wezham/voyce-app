@@ -39,7 +39,10 @@ struct VohyceMain {
             let data = FileHandle.standardInput.readDataToEndOfFile()
             // Passing the original policy through preserves the other cmux effects and hooks.
             FileHandle.standardOutput.write(data)
-            if let notice = AppNotice.cmux(data) { try? NoticeSocket.send(notice) }
+            if let notice = AppNotice.cmux(data) {
+                do { try NoticeSocket.send(notice) }
+                catch { vohyceLog("cmux hook: notification delivery failed") }
+            } else { vohyceLog("cmux hook: unrecognized notification payload") }
             return
         }
         if args.count == 3, args[1] == "--notify" {

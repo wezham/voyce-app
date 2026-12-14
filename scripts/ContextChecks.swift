@@ -91,7 +91,13 @@ struct ContextChecks {
         require(LocalQuery.parse("Stop reading notifications from Chrome")?.query == .unsubscribe, "unsubscribe")
         let first = AppNotice(app: "cmux", title: "Paper Kite", body: "Tests passed")
         let second = AppNotice(app: "cmux", title: "Ocean", body: "Build failed")
+        let finished = AppNotice(app: "cmux", title: "Paper Kite", body: "Done", category: "turn-complete")
+        var pendingTurn = finished
+        pendingTurn.pending = true
+        require(NoticeTriage.priority(finished) == 1 && NoticeTriage.priority(pendingTurn) == 2, "protect completed turns only")
         if CommandLine.arguments.contains("--model") {
+            let minimal = try await NoticeTriage.compose([finished], config: config)
+            require(minimal != nil, "completion without screen access is audible")
             let progress = AppNotice(app: "cmux", title: "Atlas", body: "Running tests, 30 percent complete")
             let approval = AppNotice(app: "cmux", title: "Atlas", body: "Approval required to deploy", category: "needs-permission")
             let quiet = try await NoticeTriage.compose([progress], config: config)
@@ -103,6 +109,11 @@ struct ContextChecks {
             require(["paper kite", "ocean", "atlas"].allSatisfy { mixed.lowercased().contains($0) }, "mixed outcomes")
             let done = AppNotice(app: "cmux", title: "Paper Kite", body: "Done", workspace: "00000000-0000-0000-0000-000000000001",
                                  category: "turn-complete", surface: "00000000-0000-0000-0000-000000000002")
+            var scoped = done
+            scoped.surface = nil
+            require(NoticeTriage.context(scoped, config: config)?.contains("checkout") == true, "single terminal fallback")
+            scoped.workspace = "00000000-0000-0000-0000-000000000003"
+            require(NoticeTriage.context(scoped, config: config) == nil, "ambiguous terminal skipped")
             let recap = try await NoticeTriage.compose([done], config: config) ?? ""
             print("Completion briefing:", recap)
             require(recap.lowercased().contains("checkout"), "scoped terminal evidence")

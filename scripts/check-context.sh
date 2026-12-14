@@ -9,6 +9,8 @@ export VOHYCE_CONFIG_PATH="$work/config.json"
 cat > "$work/cmux" <<'MOCK'
 #!/bin/bash
 case "$*" in
+  *"list-panels --workspace 00000000-0000-0000-0000-000000000001") echo '{"surfaces":[{"type":"terminal","id":"00000000-0000-0000-0000-000000000002"}]}' ;;
+  *"list-panels --workspace 00000000-0000-0000-0000-000000000003") echo '{"surfaces":[{"type":"terminal","id":"00000000-0000-0000-0000-000000000002"},{"type":"terminal","id":"00000000-0000-0000-0000-000000000004"}]}' ;;
   *list-windows) echo '[{"id":"w"}]' ;;
   *"workspace list --window w") echo '{"workspaces":[{"id":"a","title":"Paper Kite","current_directory":"/tmp/paper-kite"},{"id":"b","title":"Other"}]}' ;;
   *list-notifications)
