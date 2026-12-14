@@ -119,3 +119,36 @@ Vohyce is available under the [MIT License](LICENSE).
 ## Contributing
 
 See the [contribution guide](CONTRIBUTING.md) for build instructions, tests, and the PR process. Report security vulnerabilities using the [security policy](SECURITY.md).
+
+## Spoken replies
+
+Vohyce uses wording to choose whether to speak. Check the plan with `--dry-run`.
+
+- “Ask Codex why the tests failed” speaks the final answer.
+- “Ask Codex to fix the tests” starts the usual interactive task silently.
+- “Open Chrome and tell me when done” adds a spoken confirmation.
+- “Ask Codex why the tests failed, text only” keeps the reply in the terminal.
+
+Spoken questions use one-shot CLI output from `codex exec`, `claude -p` or
+`agent -p`. The terminal shows the full answer. Vohyce reads up to 1,200
+characters aloud, which can include private information. Custom commands
+without a supported output mode require text-only requests.
+
+Speech uses enhanced voices for the configured locale, preferring Australian
+Voice 2 for en_AU. If the app cannot see an enhanced voice, it tries the
+Swift interpreter from the Xcode Command Line Tools. If neither can access
+one, playback reports an error.
+
+### Hear a cmux agent recap
+
+With cmux running and the agent's terminal active in its workspace, say
+“Go to cmux and tell me what the agent working on Paper Kite did as a summary.”
+
+Vohyce matches a unique workspace title or current folder name such as
+`paper-kite`. It reads up to 120 recent terminal lines and summarizes the last
+4,500 characters locally with Apple Intelligence. Earlier work may be missing.
+The command sends no input to the agent.
+
+```sh
+.build/debug/Vohyce --run "cmux summarize what the agent on Paper Kite did"
+```
