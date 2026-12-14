@@ -42,6 +42,8 @@ To verify your download, run `shasum -a 256 ~/Downloads/Vohyce-0.1.1-arm64.dmg` 
 
 ## Allowed apps
 
+The on-device model uses `allowedApps` to interpret abbreviations and sound-alikes. With `["*"]`, it uses discovered apps. For recurring transcription errors, add an `appAliases` entry. “C marks” already maps to cmux.
+
 Vohyce only opens or acts in apps listed in `allowedApps` (default: cmux, Terminal, Ghostty, Google Chrome, Calendar, WhatsApp). Anything else is refused in the HUD, e.g. "Spotify isn't in allowedApps". The terminal host and any app named in an LLM task must both be allowed. Use `["*"]` to allow every app.
 
 When Claude acts in an app, its prompt says to touch only that app and to ask before sending, posting, buying or deleting anything. Claude Code's own permission settings still apply.

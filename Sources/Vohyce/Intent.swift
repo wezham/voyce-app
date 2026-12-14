@@ -5,7 +5,7 @@ import FoundationModels
 
 private let instructions = """
 You turn a spoken request into a short list of computer actions for a software engineer on a Mac.
-The user runs a configurable LLM CLI in cmux, Terminal or Ghostty. "cmax" and "c max" mean cmux.
+The user runs a configurable LLM CLI in cmux, Terminal or Ghostty. "cmax", "c max" and "c marks" mean cmux.
 An LLM task explicitly routed to one of these hosts is a claudeTask, with the host as target.
 Opening Terminal or Ghostty alone is an openApp.
 
@@ -102,8 +102,12 @@ private func planSchema() throws -> GenerationSchema {
 
 func makeIntentSession(projects: [Project], allowedApps: [String]) -> LanguageModelSession {
     let projectList = projects.map(\.name).joined(separator: ", ")
-    // Naming the allowed apps helps the model map "my calendar" to Calendar; the allow list itself is enforced in run().
-    let apps = allowedApps.contains("*") ? "" : "\nApps the user uses: \(allowedApps.joined(separator: ", "))"
+    let names = allowedApps.contains("*") ? installedApps().keys.sorted() : allowedApps
+    let apps = """
+
+    Supported apps: \(names.joined(separator: ", "))
+    For app names and terminal hosts, match spoken abbreviations, initials and similar sounds to a single clear supported app. Use its full name as target. If unclear or a different app was named, keep the spoken name. Never correct words inside dictated text or task content.
+    """
     return LanguageModelSession(instructions: instructions + "\nKnown projects: \(projectList)" + apps)
 }
 
@@ -282,7 +286,7 @@ private func explicitTerminalStep(_ text: String) -> Step? {
 }
 
 private func terminalRouteParts(_ text: String) -> (host: String, task: String)? {
-    let pattern = #"(?i)^\s*(?:please\s+)?(?:open|in|use)\s+(?:the\s+)?(terminal|ghostty|ghosty|cmux|c\s*max|see mux)(?:\s+and\s+(?:then\s+)?|\s+to\s+|\s+|[,.]\s*|$)(.*)$"#
+    let pattern = #"(?i)^\s*(?:please\s+)?(?:open|in|use)\s+(?:the\s+)?(terminal|ghostty|ghosty|cmux|c\s*(?:max|marks)|see mux)(?:\s+and\s+(?:then\s+)?|\s+to\s+|\s+|[,.]\s*|$)(.*)$"#
     guard let match = try? NSRegularExpression(pattern: pattern).firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
           let host = Range(match.range(at: 1), in: text), let task = Range(match.range(at: 2), in: text) else { return nil }
     let name = spokenTerminalHost(String(text[host]), in: text)
@@ -315,8 +319,8 @@ private func namedAIRequest(_ text: String, config: Config) -> Step? {
 }
 
 private func spokenTerminalHost(_ target: String, in text: String) -> String {
-    let names = ["cmux": "cmux", "cmax": "cmux", "seemux": "cmux", "terminal": "Terminal", "ghostty": "Ghostty", "ghosty": "Ghostty"]
-    guard let host = names[normalize(target)], wasSpoken(target, in: text) else { return "" }
+    let names = ["cmux": "cmux", "cmax": "cmux", "cmarks": "cmux", "seemux": "cmux", "terminal": "Terminal", "ghostty": "Ghostty", "ghosty": "Ghostty"]
+    guard let host = names[normalize(target)], names.contains(where: { $0.value == host && wasSpoken($0.key, in: text) }) else { return "" }
     return host
 }
 
