@@ -130,8 +130,9 @@ Vohyce uses wording to choose whether to speak. Check the plan with `--dry-run`.
 - “Ask Codex why the tests failed, text only” keeps the reply in the terminal.
 
 Spoken questions use one-shot CLI output from `codex exec`, `claude -p` or
-`agent -p`. The terminal shows the full answer. Vohyce reads up to 1,200
-characters aloud, which can include private information. Custom commands
+`agent -p`. The terminal shows the full answer. Vohyce uses Apple Intelligence to speak a
+one-sentence recap of up to 20 words. If it cannot produce a suitable recap,
+you hear a short status instead. Custom commands
 without a supported output mode require text-only requests.
 
 Speech uses enhanced voices for the configured locale, preferring Australian
@@ -152,3 +153,78 @@ The command sends no input to the agent.
 ```sh
 .build/debug/Vohyce --run "cmux summarize what the agent on Paper Kite did"
 ```
+
+## Local questions and notification monitoring
+
+Ask “What apps are running?”, “What tabs are open in Chrome?”, “Is Terminal
+busy?”, “What files are selected in Finder?” or “When is my next meeting?”
+These commands use local app data. Add Finder to `allowedApps` before using it.
+macOS may ask for Automation, Accessibility or full Calendar access. Selected
+text and notification content can be spoken aloud.
+
+Choose **Connect cmux notifications…** in the installed app's menu to add a
+hook to `~/.config/cmux/cmux.json` and enable announcements, including for
+agents started outside Vohyce. If you already have custom notification
+settings, append this object to `notifications.hooks` yourself, substituting
+the absolute path to your installed executable, then say “Monitor cmux
+notifications”.
+
+```json
+{
+  "id": "vohyce",
+  "command": "'/Users/yourname/Applications/Vohyce.app/Contents/MacOS/Vohyce' --cmux-hook"
+}
+```
+
+- “Monitor Chrome notifications” enables best-effort reading of visible
+  banners via Accessibility. Hidden previews and unsupported layouts may be
+  missed. Apps with their own hooks can pipe text to the installed executable
+  with `--notify "Google Chrome"`, replacing the app name as appropriate.
+- “Let me know when the agent working on Paper Kite finishes” creates a
+  one-time watch. Without a connected hook, watches poll cmux notifications
+  and require cmux Automation access. A matching notification must arrive.
+- “What are you monitoring?” lists active watches. “Stop monitoring” cancels
+  watches and clears persistent notification subscriptions. To disconnect
+  the hook entirely, remove its entry from the cmux file.
+
+The menu bar app groups incoming notifications in five-second windows and
+skips identical events within a window. Subscriptions persist in
+`spokenNotifications`. One-time watches end on quit.
+
+Spoken Codex requests outside Git worktrees use
+`exec --skip-git-repo-check --sandbox read-only`. Reusing a terminal tab
+doesn't resume a previous Codex conversation.
+
+Run `swift build` followed by `bash scripts/check-context.sh` for controlled
+checks. Add `--speech` to exercise playback with simulated notifications.
+
+### How Vohyce decides what to announce
+
+Apple Intelligence reviews each five-second notification batch locally and
+can stay silent for routine activity. Vohyce prioritizes approvals, failures
+and explicitly requested alerts. If the model is unavailable or declines to
+answer, only priority alerts get a short fallback. The model sees at most
+12 notices per batch, with priority items first.
+
+For a vague cmux completion such as “Done”, Vohyce can include recent output
+from the workspace and surface IDs supplied by the hook (up to 24 lines,
+750 characters each, two surfaces per batch). This requires cmux read access.
+If unavailable, it uses the notification alone. Speech may disclose private
+information to people nearby. No notification is sent to an external assistant.
+
+Run `bash scripts/check-context.sh --model` with Apple Intelligence enabled
+to check local triage using synthetic notifications and terminal output.
+
+### Monitor Codex across local apps
+
+Say “Monitor Codex notifications” to follow new completed turns in
+`~/.codex/sessions` across local Codex clients. This is a separate opt-in
+from cmux and covers all projects. Say “Stop monitoring Codex notifications”
+to turn it off. Sessions that do not write local completion records are
+unavailable to this monitor.
+
+For single Codex turns the on-device model uses up to 3,600 characters from
+the beginning and end of the final answer. It retries once if the recap
+fails length or copying checks. A batch of simultaneous turns can include
+multiple short sentences. The cmux listener also follows Codex Stop events
+when available and combines matching reports within the five-second batch.
