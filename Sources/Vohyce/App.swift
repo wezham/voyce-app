@@ -55,7 +55,10 @@ struct VohyceMain {
             let reply = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             print(reply)
-            do { try await speakReply(String(reply.prefix(1200))) }
+            do {
+                let recap = try await NoticeTriage.summary(reply, fallback: "The reply is ready in your terminal.")
+                try await speakReply(recap)
+            }
             catch { print(error.localizedDescription); exit(1) }
             exit(0)
         }
@@ -154,6 +157,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             vohyceLog("Foundation Models unavailable (\(reason)); every request goes to Claude verbatim")
         }
     }
+
+    func applicationWillTerminate(_ notification: Notification) { NotificationReader.shared.stopStream() }
 
     // MARK: Hotkey
 

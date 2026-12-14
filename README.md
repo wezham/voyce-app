@@ -130,8 +130,9 @@ Vohyce uses wording to choose whether to speak. Check the plan with `--dry-run`.
 - “Ask Codex why the tests failed, text only” keeps the reply in the terminal.
 
 Spoken questions use one-shot CLI output from `codex exec`, `claude -p` or
-`agent -p`. The terminal shows the full answer. Vohyce reads up to 1,200
-characters aloud, which can include private information. Custom commands
+`agent -p`. The terminal shows the full answer. Vohyce uses Apple Intelligence to speak a
+one-sentence recap of up to 20 words. If it cannot produce a suitable recap,
+you hear a short status instead. Custom commands
 without a supported output mode require text-only requests.
 
 Speech uses enhanced voices for the configured locale, preferring Australian
@@ -213,3 +214,17 @@ information to people nearby. No notification is sent to an external assistant.
 
 Run `bash scripts/check-context.sh --model` with Apple Intelligence enabled
 to check local triage using synthetic notifications and terminal output.
+
+### Monitor Codex across local apps
+
+Say “Monitor Codex notifications” to follow new completed turns in
+`~/.codex/sessions` across local Codex clients. This is a separate opt-in
+from cmux and covers all projects. Say “Stop monitoring Codex notifications”
+to turn it off. Sessions that do not write local completion records are
+unavailable to this monitor.
+
+For single Codex turns the on-device model uses up to 3,600 characters from
+the beginning and end of the final answer. It retries once if the recap
+fails length or copying checks. A batch of simultaneous turns can include
+multiple short sentences. The cmux listener also follows Codex Stop events
+when available and combines matching reports within the five-second batch.

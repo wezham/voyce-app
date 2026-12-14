@@ -350,7 +350,10 @@ func terminalHost(for step: Step, config: Config) -> String {
 }
 func appsTouched(by step: Step, config: Config) -> [String] {
     switch step.kind {
-    case .localContext: return step.target.isEmpty ? [] : [step.target]
+    case .localContext:
+        // Codex session monitoring has its own explicit subscription and needs no GUI app.
+        if [.subscribe, .unsubscribe].contains(step.query), normalize(step.target) == "codex" { return [] }
+        return step.target.isEmpty ? [] : [step.target]
     case .cmuxSummary: return ["cmux"]
     case .claudeTask: return [terminalHost(for: step, config: config)]
     case .openApp, .appDictation, .appMenu: return [step.target]

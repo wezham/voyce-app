@@ -118,6 +118,66 @@ struct ContextChecks {
             print("Completion briefing:", recap)
             require(recap.lowercased().contains("checkout"), "scoped terminal evidence")
         }
+        let frame = #"{"name":"agent.hook.Stop","source":"codex","workspace_id":"00000000-0000-0000-0000-000000000001","surface_id":"00000000-0000-0000-0000-000000000002","payload":{"phase":"completed","cwd":"/tmp/paper-kite"}}"#
+        require(AppNotice.codexStop(frame.replacingOccurrences(of: "completed", with: "received")) == nil, "ignore preliminary Stop")
+        guard let stop = AppNotice.codexStop(frame) else { fatalError("Stop event parsing failed") }
+        require(NoticeTriage.context(stop, config: config)?.contains("checkout") == true, "Codex Stop retrieves exact surface")
+        let root = configURL.deletingLastPathComponent().appendingPathComponent("sessions")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let log = root.appendingPathComponent("rollout-check.jsonl")
+        let header = #"{"type":"session_meta","payload":{"cwd":"/tmp/paper-kite"}}"#
+        func record(_ id: String, at date: Date) -> String {
+            let stamp = date.ISO8601Format(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+            return #"{"timestamp":"\#(stamp)","type":"event_msg","payload":{"type":"task_complete","turn_id":"\#(id)","last_agent_message":"All twelve tests passed."}}"#
+        }
+        let start = Date().addingTimeInterval(-2)
+        let monitor = CodexCompletions(root: root, since: start)
+        let history = header + "\n" + record("old", at: start.addingTimeInterval(-10)) + "\n"
+        try Data(history.utf8).write(to: log)
+        require(await monitor.poll().isEmpty, "ignore earlier Codex history")
+        let fresh = record("new", at: Date())
+        try Data((history + fresh).utf8).write(to: log)
+        require(await monitor.poll().isEmpty, "wait for complete JSON line")
+        try Data((history + fresh + "\n" + fresh + "\n").utf8).write(to: log)
+        let turns = await monitor.poll()
+        require(turns.count == 1 && turns[0].project == "paper-kite" && turns[0].body.contains("twelve"), "one Codex result per turn")
+        require(await monitor.poll().isEmpty, "no Codex replay")
+        for order in [[stop, turns[0]], [turns[0], stop]] {
+            var merged = NoticeBatches()
+            for event in order { merged.add(event, now: 1) }
+            merged.advance(6)
+            require(merged.next() == turns, "one briefing across cmux and Codex")
+        }
+        if CommandLine.arguments.contains("--model") {
+            let reply = try await NoticeTriage.compose(turns, config: config)
+            require(reply != nil, "local Codex completion audible")
+        }
+        let original = """
+        I checked the implementation in three files and compared it to the prior release. I ran all the tests,
+        looked at the logs, and then went back through the settings and verified the deployment status.
+        Here is the final result of that work after reviewing everything.
+        - The calendar sync bug is fixed.
+        - All twelve tests passed.
+        """
+        require(!NoticeTriage.validSummary(original, original: original), "reject copied answers")
+        require(!NoticeTriage.validSummary("It worked. Tests passed.", original: original), "reject multiple sentences")
+        require(!NoticeTriage.validSummary(String(repeating: "word ", count: 21), original: original), "reject overlong speech")
+        if CommandLine.arguments.contains("--model") {
+            var turn = turns[0]
+            turn.body = original
+            let spoken = try await NoticeTriage.compose([turn], config: config) ?? ""
+            print("Spoken recap:", spoken)
+            require(NoticeTriage.validSummary(spoken, original: original) && spoken.lowercased().contains("calendar"), "summarize late outcome")
+        }
+        var native = stop
+        native.fromStop = false
+        native.pending = true
+        for order in [[stop, native], [native, stop]] {
+            var merged = NoticeBatches()
+            for event in order { merged.add(event, now: 1) }
+            merged.advance(6)
+            require(merged.next() == [native], "deduplicate Stop and native event, preserve pending")
+        }
         var batches = NoticeBatches()
         batches.add(first, now: 100)
         batches.add(first, now: 102)
