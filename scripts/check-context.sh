@@ -17,6 +17,7 @@ case "$*" in
     else
       echo '[{"id":"old","workspace_id":"a","body":"Approval required"},{"id":"other","workspace_id":"b","body":"Task complete"}]'
     fi ;;
+  "read-screen --workspace 00000000-0000-0000-0000-000000000001 --surface 00000000-0000-0000-0000-000000000002 --lines 24") echo 'Fixed the checkout timeout. All tests passed.' ;;
   "read-screen --window w --workspace a --lines 120") echo 'Fixed a checkout timeout. All twelve tests passed.' ;;
   *) exit 1 ;;
 esac

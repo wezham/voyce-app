@@ -91,6 +91,22 @@ struct ContextChecks {
         require(LocalQuery.parse("Stop reading notifications from Chrome")?.query == .unsubscribe, "unsubscribe")
         let first = AppNotice(app: "cmux", title: "Paper Kite", body: "Tests passed")
         let second = AppNotice(app: "cmux", title: "Ocean", body: "Build failed")
+        if CommandLine.arguments.contains("--model") {
+            let progress = AppNotice(app: "cmux", title: "Atlas", body: "Running tests, 30 percent complete")
+            let approval = AppNotice(app: "cmux", title: "Atlas", body: "Approval required to deploy", category: "needs-permission")
+            let quiet = try await NoticeTriage.compose([progress], config: config)
+            require(quiet == nil, "routine progress suppressed: " + (quiet ?? "silent"))
+            let routine = AppNotice(app: "cmux", title: "Atlas", body: "Indexing files in the background. Still working.")
+            require(try await NoticeTriage.compose([routine], config: config) == nil, "model suppresses routine activity")
+            let mixed = try await NoticeTriage.compose([first, second, approval], config: config) ?? ""
+            print("Mixed briefing:", mixed)
+            require(["paper kite", "ocean", "atlas"].allSatisfy { mixed.lowercased().contains($0) }, "mixed outcomes")
+            let done = AppNotice(app: "cmux", title: "Paper Kite", body: "Done", workspace: "00000000-0000-0000-0000-000000000001",
+                                 category: "turn-complete", surface: "00000000-0000-0000-0000-000000000002")
+            let recap = try await NoticeTriage.compose([done], config: config) ?? ""
+            print("Completion briefing:", recap)
+            require(recap.lowercased().contains("checkout"), "scoped terminal evidence")
+        }
         var batches = NoticeBatches()
         batches.add(first, now: 100)
         batches.add(first, now: 102)
@@ -109,6 +125,7 @@ struct ContextChecks {
         try readerService.start(config: config)
         _ = try readerService.change(.subscribe, target: "cmux")
         var announcements: [String] = []
+        readerService.compose = { events, _ in NoticeBatches.describe(events) }
         readerService.announce = { announcements.append($0) }
         let binary = URL(fileURLWithPath: ".build/debug/Vohyce").standardizedFileURL
         func hook(_ notice: AppNotice) throws {

@@ -196,3 +196,20 @@ doesn't resume a previous Codex conversation.
 
 Run `swift build` followed by `bash scripts/check-context.sh` for controlled
 checks. Add `--speech` to exercise playback with simulated notifications.
+
+### How Vohyce decides what to announce
+
+Apple Intelligence reviews each five-second notification batch locally and
+can stay silent for routine activity. Vohyce prioritizes approvals, failures
+and explicitly requested alerts. If the model is unavailable or declines to
+answer, only priority alerts get a short fallback. The model sees at most
+12 notices per batch, with priority items first.
+
+For a vague cmux completion such as “Done”, Vohyce can include recent output
+from the workspace and surface IDs supplied by the hook (up to 24 lines,
+750 characters each, two surfaces per batch). This requires cmux read access.
+If unavailable, it uses the notification alone. Speech may disclose private
+information to people nearby. No notification is sent to an external assistant.
+
+Run `bash scripts/check-context.sh --model` with Apple Intelligence enabled
+to check local triage using synthetic notifications and terminal output.
